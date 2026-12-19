@@ -1,0 +1,23 @@
+build/
+.platform/
+.gradle/
+local.properties
+*.apk
+*.aab
+*.jks
+*.keystore
+.DS_Store
+.idea/
+*.iml
+.kotlin/
+captures/
+node_modules/
+dist/
+.env
+.env.*
+!.env.example
+
+# Built APKs copied here by scripts/build-apk.ps1
+apk/
+dev-dist/
+.worktrees/
