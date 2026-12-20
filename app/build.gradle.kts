@@ -1,5 +1,3 @@
-import java.io.File
-import java.util.Base64
 import java.util.Properties
 
 plugins {
@@ -24,6 +22,127 @@ android {
         }
     }
 
+    val releaseSigningProps = Properties().apply {
+        listOf(
+            "keystore.properties",
+            "signing.properties",
+            "key.properties",
+            "release.properties",
+        ).map { file("${rootDir}/$it") }
+            .firstOrNull { it.exists() && it.isFile }
+            ?.inputStream()
+            ?.use { load(it) }
+    }
+
+    fun resolveSigningValue(vararg keys: String): String? {
+        for (key in keys) {
+            val gradleProp = (project.findProperty(key) as? String)?.trim()
+            if (!gradleProp.isNullOrEmpty()) return gradleProp
+            val envVal = System.getenv(key)?.trim()
+            if (!envVal.isNullOrEmpty()) return envVal
+            val fileProp = releaseSigningProps.getProperty(key)?.trim()
+            if (!fileProp.isNullOrEmpty()) return fileProp
+        }
+        return null
+    }
+
+    val resolvedReleaseStorePath = resolveSigningValue(
+        "android.injected.signing.store.file",
+        "RELEASE_STORE_FILE",
+        "RELEASE_KEYSTORE_FILE",
+        "RELEASE_KEYSTORE_PATH",
+        "KEYSTORE_FILE",
+        "KEYSTORE_PATH",
+        "STORE_FILE",
+        "STORE_PATH",
+        "SIGNING_STORE_FILE",
+        "SIGNING_KEYSTORE_FILE",
+        "SIGNING_KEYSTORE_PATH",
+        "ANDROID_KEYSTORE_PATH",
+        "ANDROID_KEYSTORE_FILE",
+        "ANDROID_STORE_FILE",
+        "UPLOAD_STORE_FILE",
+        "UPLOAD_KEYSTORE_FILE",
+        "UPLOAD_KEYSTORE_PATH",
+        "MYAPP_UPLOAD_STORE_FILE",
+        "storeFile",
+        "keystoreFile",
+        "keystorePath",
+        "releaseStoreFile",
+        "releaseKeystoreFile",
+        "releaseKeystorePath",
+    )
+    val resolvedReleaseStoreFile = resolvedReleaseStorePath
+        ?.let { path ->
+            listOf(file(path), rootProject.file(path)).firstOrNull { it.exists() && it.isFile }
+        }
+        ?: listOf("release.keystore", "upload.keystore", "release.jks", "keystore.jks")
+            .map { file("${rootDir}/$it") }
+            .firstOrNull { it.exists() && it.isFile }
+    val resolvedReleaseStorePassword = resolveSigningValue(
+        "android.injected.signing.store.password",
+        "RELEASE_STORE_PASSWORD",
+        "RELEASE_KEYSTORE_PASSWORD",
+        "RELEASE_STORE_PASS",
+        "RELEASE_KEYSTORE_PASS",
+        "KEYSTORE_PASSWORD",
+        "KEYSTORE_PASS",
+        "STORE_PASSWORD",
+        "STORE_PASS",
+        "SIGNING_STORE_PASSWORD",
+        "SIGNING_KEYSTORE_PASSWORD",
+        "ANDROID_KEYSTORE_PASSWORD",
+        "ANDROID_STORE_PASSWORD",
+        "UPLOAD_STORE_PASSWORD",
+        "UPLOAD_KEYSTORE_PASSWORD",
+        "MYAPP_UPLOAD_STORE_PASSWORD",
+        "storePassword",
+        "keystorePassword",
+        "releaseStorePassword",
+        "releaseKeystorePassword",
+    )
+    val resolvedReleaseKeyAlias = resolveSigningValue(
+        "android.injected.signing.key.alias",
+        "RELEASE_KEY_ALIAS",
+        "RELEASE_KEYSTORE_ALIAS",
+        "RELEASE_ALIAS",
+        "KEY_ALIAS",
+        "KEYSTORE_ALIAS",
+        "ALIAS",
+        "SIGNING_KEY_ALIAS",
+        "SIGNING_ALIAS",
+        "ANDROID_KEY_ALIAS",
+        "ANDROID_KEYSTORE_ALIAS",
+        "UPLOAD_KEY_ALIAS",
+        "UPLOAD_ALIAS",
+        "MYAPP_UPLOAD_KEY_ALIAS",
+        "keyAlias",
+        "keystoreAlias",
+        "releaseKeyAlias",
+    )
+    val resolvedReleaseKeyPassword = resolveSigningValue(
+        "android.injected.signing.key.password",
+        "RELEASE_KEY_PASSWORD",
+        "RELEASE_KEYSTORE_KEY_PASSWORD",
+        "RELEASE_KEY_PASS",
+        "KEY_PASSWORD",
+        "KEY_PASS",
+        "KEYSTORE_KEY_PASSWORD",
+        "SIGNING_KEY_PASSWORD",
+        "ANDROID_KEY_PASSWORD",
+        "UPLOAD_KEY_PASSWORD",
+        "MYAPP_UPLOAD_KEY_PASSWORD",
+        "keyPassword",
+        "releaseKeyPassword",
+    ) ?: resolvedReleaseStorePassword
+
+    val hasCompleteReleaseSigning =
+        resolvedReleaseStoreFile != null &&
+            resolvedReleaseStoreFile.exists() &&
+            !resolvedReleaseStorePassword.isNullOrBlank() &&
+            !resolvedReleaseKeyAlias.isNullOrBlank() &&
+            !resolvedReleaseKeyPassword.isNullOrBlank()
+
     signingConfigs {
         create("debugConfig") {
             storeFile = file("${rootDir}/debug.keystore")
@@ -32,85 +151,12 @@ android {
             keyPassword = "android"
         }
         create("release") {
-            val props = Properties()
-            listOf(
-                rootProject.file("keystore.properties"),
-                rootProject.file("key.properties"),
-                file("keystore.properties"),
-            ).firstOrNull { it.exists() && it.isFile }?.inputStream()?.use { props.load(it) }
-
-            fun resolveConfig(vararg keys: String): String? {
-                for (key in keys) {
-                    val value = (project.findProperty(key) as? String)
-                        ?: System.getProperty(key)
-                        ?: System.getenv(key)
-                        ?: props.getProperty(key)
-                    if (!value.isNullOrBlank()) return value.trim()
-                }
-                return null
+            if (hasCompleteReleaseSigning) {
+                storeFile = resolvedReleaseStoreFile
+                storePassword = resolvedReleaseStorePassword
+                keyAlias = resolvedReleaseKeyAlias
+                keyPassword = resolvedReleaseKeyPassword
             }
-
-            fun resolveExistingFile(rawPath: String): File? {
-                val direct = File(rawPath)
-                val candidates = if (direct.isAbsolute) {
-                    listOf(direct)
-                } else {
-                    listOf(rootProject.file(rawPath), file(rawPath))
-                }
-                return candidates.firstOrNull { it.exists() && it.isFile }?.canonicalFile
-            }
-
-            val configuredPath = resolveConfig(
-                "RELEASE_STORE_FILE",
-                "RELEASE_KEYSTORE_PATH",
-                "KEYSTORE_FILE",
-                "KEYSTORE_PATH",
-                "ANDROID_KEYSTORE_PATH",
-                "storeFile",
-            )
-
-            var resolvedStoreFile: File? = configuredPath?.let { resolveExistingFile(it) }
-                ?: listOf(
-                    rootProject.file("release.keystore"),
-                    file("release.keystore"),
-                ).firstOrNull { it.exists() && it.isFile }
-
-            if (resolvedStoreFile == null) {
-                val base64Path = resolveConfig("RELEASE_STORE_FILE_BASE64", "storeFileBase64")
-                    ?: "release.keystore.base64"
-                val base64File = resolveExistingFile(base64Path)
-                if (base64File != null) {
-                    val decodedBytes = Base64.getMimeDecoder().decode(base64File.readText().trim())
-                    val outFile = layout.buildDirectory.file("tmp/release-signing.keystore").get().asFile
-                    outFile.parentFile?.mkdirs()
-                    outFile.writeBytes(decodedBytes)
-                    resolvedStoreFile = outFile
-                }
-            }
-
-            val resolvedStorePassword = resolveConfig(
-                "RELEASE_STORE_PASSWORD",
-                "KEYSTORE_PASSWORD",
-                "ANDROID_KEYSTORE_PASSWORD",
-                "storePassword",
-            )
-            val resolvedKeyAlias = resolveConfig(
-                "RELEASE_KEY_ALIAS",
-                "KEY_ALIAS",
-                "ANDROID_KEY_ALIAS",
-                "keyAlias",
-            )
-            val resolvedKeyPassword = resolveConfig(
-                "RELEASE_KEY_PASSWORD",
-                "KEY_PASSWORD",
-                "ANDROID_KEY_PASSWORD",
-                "keyPassword",
-            ) ?: resolvedStorePassword
-
-            if (resolvedStoreFile != null) storeFile = resolvedStoreFile
-            if (resolvedStorePassword != null) storePassword = resolvedStorePassword
-            if (resolvedKeyAlias != null) keyAlias = resolvedKeyAlias
-            if (resolvedKeyPassword != null) keyPassword = resolvedKeyPassword
         }
     }
 
@@ -124,7 +170,9 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            signingConfig = signingConfigs.getByName("release")
+            if (hasCompleteReleaseSigning) {
+                signingConfig = signingConfigs.getByName("release")
+            }
         }
     }
 
